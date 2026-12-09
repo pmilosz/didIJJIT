@@ -421,3 +421,34 @@ def test_pracuj_offer_category_from_search_then_title(client):
     from didijjit import pracuj
     assert pracuj.category("JavaScript Developer") == "javascript" and pracuj.category("Java Developer") == "java"
     assert pracuj.category("Specjalista ds. GIS") == "other"
+
+
+def test_bumped_offer_keeps_first_publication_date(client, monkeypatch):
+    """Firma „odświeża” ogłoszenie: publishedAt dostaje dzisiejszą datę, a to nadal ta sama, stara oferta."""
+    raw = {"guid": "g9", "slug": "s9", "title": "Dyrektor ds. IT", "companyName": "Mielewczyk",
+           "publishedAt": "2026-12-09T09:00:00Z", "lastPublishedAt": "2026-11-20T09:00:00Z"}
+    assert jjit.normalize(raw)["published_at"] == "2026-11-20T09:00:00Z"
+    from didijjit import app as app_module
+    offer = {"guid": "g9", "slug": "s9", "title": "T", "company": "C", "city": "", "workplace": "", "experience": "",
+             "category": "", "salary": "", "apply_url": "", "published_at": "2026-12-08T09:00:00Z"}
+    monkeypatch.setattr(app_module.jjit, "fetch_all", lambda cfg: [offer])
+    client.post("/api/refresh")
+    offer["published_at"] = "2026-12-09T09:00:00Z"  # podbita następnego dnia
+    assert client.post("/api/refresh").json()["added"] == 0
+    o = next(o for o in client.get("/api/offers?view=aktywne").json()["offers"] if o["guid"] == "g9")
+    assert o["published_at"] == "2026-12-08T09:00:00Z"
+
+
+def test_offer_hidden_by_settings_change_does_not_return_as_new(client, monkeypatch):
+    from didijjit import app as app_module
+    client.post("/api/refresh")
+    other = [{"guid": "g3", "slug": "s3", "title": "T", "company": "C", "city": "", "workplace": "", "experience": "",
+              "category": "", "salary": "", "apply_url": "", "published_at": ""}]
+    both = app_module.jjit.fetch_all(None) + other
+    monkeypatch.setattr(app_module.jjit, "fetch_all", lambda cfg: other)
+    client.post("/api/refresh")
+    assert "g2" not in {o["guid"] for o in client.get("/api/offers?view=wygasle").json()["offers"]}
+    monkeypatch.setattr(app_module.jjit, "fetch_all", lambda cfg: both)
+    assert client.post("/api/refresh").json()["added"] == 0
+    o = next(o for o in client.get("/api/offers?view=nowe").json()["offers"] if o["guid"] == "g2")
+    assert not o["fresh"]

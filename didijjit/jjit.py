@@ -39,6 +39,13 @@ def _in_poland(raw: dict) -> bool:
     )
 
 
+def published(raw: dict) -> str:
+    """Data pierwszej publikacji. Firmy mogą „odświeżać” ogłoszenie (podbić je na górę listy) — wtedy
+    publishedAt dostaje dzisiejszą datę, a wcześniejsza zostaje w lastPublishedAt."""
+    dates = [d for d in (raw.get("publishedAt"), raw.get("lastPublishedAt")) if d]
+    return min(dates) if dates else ""
+
+
 def normalize(raw: dict) -> dict:
     return {
         "guid": raw["guid"],
@@ -51,7 +58,7 @@ def normalize(raw: dict) -> dict:
         "category": (raw.get("category") or {}).get("key") or "",
         "salary": _salary(raw.get("employmentTypes") or []),
         "apply_url": raw.get("applyUrl") or "",
-        "published_at": raw.get("publishedAt") or "",
+        "published_at": published(raw),
     }
 
 

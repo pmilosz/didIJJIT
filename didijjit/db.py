@@ -102,6 +102,13 @@ def title_key(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", s)
 
 
+def earlier(old: str | None, new: str | None) -> str:
+    """Data publikacji nie może się przesuwać do przodu: odświeżone (podbite) ogłoszenie to nadal ta sama,
+    starsza oferta. Daty ISO porównujemy jako tekst."""
+    dates = [d for d in (old, new) if d]
+    return min(dates) if dates else ""
+
+
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
@@ -134,6 +141,9 @@ def init() -> None:
         if "last_seen_refresh" not in cols:
             conn.execute("alter table offers add column last_seen_refresh integer")
             conn.execute("update offers set last_seen_refresh = first_seen_refresh")
+        # 1.4.2: oferty podbite przez firmę miały datę podbicia — oferta istniała co najmniej od pierwszego zobaczenia
+        conn.execute("update offers set published_at = first_seen_at "
+                     "where published_at is null or published_at = '' or published_at > first_seen_at")
         # starsza nazwa tabeli z czasów, gdy import obsługiwał tylko Brave
         if conn.execute("select 1 from sqlite_master where name = 'brave_dismissed'").fetchone():
             conn.execute("insert or ignore into history_dismissed (key) select key from brave_dismissed")

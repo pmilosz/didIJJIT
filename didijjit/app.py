@@ -33,7 +33,8 @@ VIEWS = {
     "przejrzane": "active = 1 and status = 'przejrzana'",
     "aplikowalem": "status = 'aplikowalem'",
     "nie_interesuje": "status = 'nie_interesuje'",
-    "wygasle": "active = 0",
+    # nietknięte oferty spoza wyników (np. po zmianie ustawień) czekają ukryte, aż wrócą albo minie 30 dni
+    "wygasle": "active = 0 and (status != 'nowa' or note != '')",
 }
 
 
@@ -131,13 +132,14 @@ def refresh():
         refresh_id = cur.lastrowid
         added = 0
         for o in fetched:
-            exists = conn.execute("select 1 from offers where guid = ?", (o["guid"],)).fetchone()  # guid z jjit, bez prefiksu
+            exists = conn.execute("select published_at from offers where guid = ?", (o["guid"],)).fetchone()  # guid z jjit
             if exists:
                 conn.execute(
                     "update offers set title=?, company=?, city=?, workplace=?, experience=?, category=?, salary=?, "
                     "apply_url=?, published_at=?, last_seen_at=?, last_seen_refresh=?, active=1 where guid=?",
                     (o["title"], o["company"], o["city"], o["workplace"], o["experience"], o["category"],
-                     o["salary"], o["apply_url"], o["published_at"], now, refresh_id, o["guid"]),
+                     o["salary"], o["apply_url"], db.earlier(exists["published_at"], o["published_at"]), now, refresh_id,
+                     o["guid"]),
                 )
             else:
                 added += 1
@@ -149,15 +151,17 @@ def refresh():
                      o["workplace"], o["experience"], o["category"], o["salary"], o["apply_url"], o["published_at"],
                      now, refresh_id, now, refresh_id),
                 )
-        # oferty, których API już nie zwraca (albo nie pasują do nowych ustawień): nietknięte usuwamy,
-        # a te ze statusem lub notatką zostają jako wygasłe
+        # oferty, których API już nie zwraca (albo nie pasują do nowych ustawień) oznaczamy jako nieaktywne.
+        # Nietknięte nie są od razu usuwane: gdy wrócą (np. po ponownym włączeniu kategorii), nie udają nowych.
+        # Usuwamy je dopiero po 30 dniach niewidzenia.
         if fetched:
-            conn.execute(
-                "delete from offers where source = 'jjit' and last_seen_refresh is not ? and status = 'nowa' "
-                "and note = '' and guid not in (select offer_guid from applications where offer_guid is not null)",
-                (refresh_id,),
-            )
             conn.execute("update offers set active = 0 where source = 'jjit' and last_seen_refresh is not ?", (refresh_id,))
+            old = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+            conn.execute(
+                "delete from offers where source = 'jjit' and last_seen_at < ? and status = 'nowa' "
+                "and note = '' and guid not in (select offer_guid from applications where offer_guid is not null)",
+                (old,),
+            )
         conn.execute("update refreshes set added = ? where id = ?", (added, refresh_id))
         _link_applications(conn)
     return {"fetched": len(fetched), "added": added}
@@ -438,12 +442,12 @@ def pracuj_offers(body: PracujOffersIn):
             fields = (o.title.strip(), o.company.strip(), db.company_key(o.company), o.city, o.workplace, o.experience,
                       o.salary, o.published_at, pracuj.clean_url(o.url))
             cat = pracuj.category(o.title, body.search_url)
-            if conn.execute("select 1 from offers where guid = ?", (guid,)).fetchone():
+            known = conn.execute("select published_at from offers where guid = ?", (guid,)).fetchone()
+            if known:
                 conn.execute(
                     "update offers set title=?, company=?, company_key=?, city=?, workplace=?, experience=?, salary=?, "
-                    "published_at=coalesce(nullif(?, ''), published_at), url=?, last_seen_at=?, active=1, category=? "
-                    "where guid=?",
-                    (*fields, now, cat, guid),
+                    "published_at=?, url=?, last_seen_at=?, active=1, category=? where guid=?",
+                    (*fields[:7], db.earlier(known["published_at"], o.published_at), fields[8], now, cat, guid),
                 )
             else:
                 added += 1

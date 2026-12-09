@@ -1,5 +1,15 @@
 # Historia zmian
 
+## 1.4.2 — 2026-12-09
+
+- **Odświeżone („podbite”) ogłoszenia nie udają już nowych.** Firmy mogą codziennie podbijać to samo ogłoszenie
+  na górę listy — justjoin.it i pracuj.pl zmieniają mu wtedy datę publikacji na bieżącą. Program pokazywał tę datę
+  („kilka minut temu”), więc stare oferty wyglądały na świeże. Teraz zapamiętuje najwcześniejszą znaną datę
+  (z justjoin.it bierze też pole `lastPublishedAt`), a sortowanie „najnowsze” spycha podbite oferty na właściwe miejsce.
+  Istniejące wpisy w bazie są poprawiane przy starcie programu.
+- **Zmiana ustawień nie zalewa listy „nowymi” ofertami.** Po wyłączeniu kategorii nieprzejrzane oferty były usuwane,
+  a po jej ponownym włączeniu wracały jako „Nowa”. Teraz czekają ukryte do 30 dni i wracają jako już widziane.
+
 ## 1.4.1 — 2026-11-20
 
 - **Wtyczka nie gubi już aplikacji, gdy program jest wyłączony.** Wcześniej „Tak, zapisz” przy wyłączonym programie
